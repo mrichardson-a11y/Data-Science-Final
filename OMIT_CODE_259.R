@@ -12,7 +12,7 @@ install.packages(packages)
 
 setwd(dirname(rstudioapi::getActiveDocumentContext()$path)) #relative path
 
-##In put child and adult data
+##Input child and adult data
 children_1<-read.csv("OMIT_data_1.9.25.csv") %>%
   clean_names()#First set of studies with children
 adults_1 <- read.csv("OMIT-ADULT.csv") %>% 
