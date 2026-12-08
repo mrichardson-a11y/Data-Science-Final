@@ -6,133 +6,115 @@ ipak <- function (pkg) {
 }
 packages <- c("afex", "vcd", "ggplot2", "likert", "lattice", "pbkrtest", "reshape2", "car", "plyr", "MASS", "lme4",
               "effects", "lmerTest", "multcomp", "lsmeans", "Hmisc", "tidyr", "ordinal","brms","jtools","DHARMa","rstanarm","plyr","BayesFactor",
-              "magrittr","ggeffects","sjmisc","splines","ddply","tidyverse","bayestestR")
+              "magrittr","ggeffects","sjmisc","splines","ddply","tidyverse","bayestestR", "janitor", "sjPlot")
 ipak(packages)
 install.packages(packages)
-setwd(dirname(rstudioapi::getActiveDocumentContext()$path))
 
-####Trial 1###
+setwd(dirname(rstudioapi::getActiveDocumentContext()$path)) #relative path
 
-#If starting from scratch: Do children think that people who disclose emotions are the better friend that people who disclose facts?
-OMIT<-read.csv("OMIT_data_1.9.25.csv")
-
-#this is where you change the data to 'long' format. This is to analyze 'BetterFriend'
-
-#OMIT_Long_BetterFriend<-gather(OMIT, condition, answer, BetterFriend_sad, BetterFriend_happy)
-
-#no need to make new columns for the two conditions
+##In put child and adult data
+children_1<-read.csv("OMIT_data_1.9.25.csv") %>%
+  clean_names()#First set of studies with children
+adults_1 <- read.csv("OMIT-ADULT.csv") %>% 
+  clean_names() #First set of studies with adults
 
 
+# adding children and adults to a single list for data checks
+participants <- list(
+  children_1 = children_1,
+  adults_1 = adults_1
+)
 
-# Edit the CSV outside of R (select column, go to 'data', go to 'text to columns' then do 
-#dilineated with an '_' rename the columns as condition_EF (for whether its emotion or fact) 
-#and condition_HS (happy or sad) so that you have one column for whether its an emotion or a fact and one column for whether its happy or sad
-OMIT_Long_BetterFriend<-read.csv("OMIT_Long_Betterfriend.csv")
+# These are the expected number of participants for each dataset in the order that they are listed
+thresholds <- c(57,47)
+
+#This is a check to see if each dataset has the right number of participants
+for (i in seq_along(participants)) {
+  current_df <- participants[[i]]
+  current_name <- names(participants)[i]
+  limit <- thresholds[i]
+  
+  if (any(current_df$n != limit)) {
+    print(paste(current_name, ": WARNING not the right amount of participants (limit is", limit, ")"))
+  } else {
+    print(paste(current_name, ": You're all good!"))
+  }
+}
+
+glimpse(participants) # checking to see if they are all in snake case
+
+## Transforming all trials to long format before analysis
+trials <- list(
+  better_friend  = "better|bf",
+  food_sharing   = c("candy", "cream"),
+  parent_sharing = c("mom", "friend")
+)
+
+# preventing overlap in columns
+all_long <- imap(trials, \(pattern, trial_name) {
+  participants %>%
+    map(~ pivot_longer(.x,
+                       cols = matches(pattern) & !contains("why") &
+                         !(if (trial_name == "parent_sharing")
+                           matches("better|bf|^mom_and_child$|^friends$")
+                           else matches("^$")), 
+                       names_to = "item", values_to = "answer",
+                       values_transform = as.numeric)) %>%
+    list_rbind(names_to = "dataset")
+}) %>%
+  list_rbind(names_to = "trial")
 
 
-#####BEST FRIEND ANALYSIS FOR TRIAL 1####
-#Now we will analyze Best Friend to ask whether happy or sad made a difference. 
+## EDA ###
+ggplot(all_long, aes(x = answer)) +
+  geom_histogram(binwidth = 1, fill = "orchid3", color = "white") +
+  facet_grid(trial ~ dataset,
+             labeller = labeller(
+               dataset = c(children_1 = "Children", adults_1 = "Adults"),
+               trial   = c(better_friend  = "Better friend",
+                           food_sharing   = "Food sharing",
+                           parent_sharing = "Parent sharing"))) +
+  labs(x = "Rating", y = "Count") +
+  theme_minimal()
 
-#1 is emoiton 0 is fact
 
-#glm to investigate the effects of condition on children's answers
 
-analysis<-glmer(answer~condition+(1|ID), family=binomial(link="logit"), OMIT_Long_BetterFriend)
+#####ANALYSIS FOR ALL TRIALS####
+#Trial 1: Do children and adults think that people who disclose emotions are the better friend that people who disclose facts?
+#Trial 2: D children and adults think that people do disclose emotions over facts are willing to share a single ice cream cone over pieces of candy?
+#Trial 3: Do children and adults think that children are more likely to disclose sad emotions versus facts more than happy emotions versus facts to close others?
 
-summary(analysis)
-confint(analysis)
-exp(fixef(analysis))
+
+#1 is emotion 0 is fact
+
+#function that runs a glm to investigate the effects of condition on children and adult's answers
+
+run_model <- function(df, formula = answer ~ item, family = binomial()) {
+  fit <- glm(formula, data = df, family = family)
+  list(model = fit, summary = summary(fit))
+}
+# splitting the data frame so that map treats each mini data frame as an element
+results <- all_long %>%
+  split(~ dataset + trial, drop = TRUE) %>%
+  map(run_model)
+
+map(results, "summary")
+
 
 
 #using a bayesian approach with the same model...
 
 
 #full model
-xfit1 <- brm (answer~condition + (1|ID), data = OMIT_Long_BetterFriend, family='bernoulli',save_all_pars = TRUE, iter= 3000, warmup= 1000, thin= 1,chains=4)
+run_model_bayes <- function(df, formula = answer ~ item, family = bernoulli()) {
+  fit <- brm(formula, data = df, family = family)
+  list(model = fit, summary = summary(fit))
+}
 
-plot(rope(xfit1))
+results_bayes <- all_long %>%
+  split(~ dataset + trial, drop = TRUE) %>%
+  map(run_model_bayes)
 
-summary(xfit1)
-
-    
-     #Rope Method with package to test for effects of condition
-     plot(rope(xfit1))
-     
-     rope(xfit1)
-    
-#######Trial 2############
-     
-###Food Sharing Emotions##
-    
-      #If starting from scratch for trial 2: Do children think that children are more likely to disclose sad emotions versus facts than happy emotions versus facts to close others?
-    # OMIT<-read.csv("OMIT.csv")
-     
-    # OMIT_Long_sharing<-gather(OMIT, condition, answer,IceCream_sad,Candy_sad, IceCream_happy, Candy_happy)
-     
-     #write.csv(OMIT_Long_sharing,"OMIT_Long_sharing.csv")
-    
-      #in excel make two columns for item and emotion shared
-     
-     OMIT_Long_sharing<-read.csv("OMIT_Long_sharing.csv")
-     
-     
-     OMIT_Long_sharing$ID<-factor(OMIT_Long_sharing$ID)
-     OMIT_Long_sharing$Age<-factor(OMIT_Long_sharing$Age..Years.)
-     OMIT_Long_sharing$item<-factor(OMIT_Long_sharing$item) # This is what type of item
-     OMIT_Long_sharing$emotion<-factor(OMIT_Long_sharing$emotion) # This is what type of emotion
-     
-     #1 is emotion 0 is fact
-     
-     #glm to investigate the effects of condition on children's answers
-     
-     analysis<-glmer(answer~emotion+Age+(1|ID), family=binomial(link="logit"), data=OMIT_Long_sharing)
-     
-     summary(analysis)
-     confint(analysis)
-     exp(fixef(analysis))
-
-     
-     #using a bayesian approach with the same model...
-     
-
-     #full model
-     xfit1 <- brm (answer~item + Age + (1|ID), data = OMIT_Long_sharing, family='bernoulli',save_all_pars = TRUE, iter= 3000, warmup= 1000, thin= 1,chains=4)
-     
-     plot(rope(xfit1)
-    
-   ########### Trial 3 #################  
-          
-     ####ParentSharing####
-     #If starting from scratch for trial 3: Do children think that children are more likely to disclose sad emotions versus facts than happy emotions versus facts to close others?
-     OMIT<-read.csv("OMIT.csv")
-     
-     OMIT_Long_mom<-gather(OMIT, condition, answer,Mom_sad,Mom_happy,Fmom_sad,Fmom_happy)
-     
-     write.csv(OMIT_Long_mom,"OMIT_Long_mom.csv")
-     #in excel make two columns for item and emotion shared
-     
-     OMIT_Long_mom<-read.csv("OMIT_Long_mom.csv")
-     
-     
-     OMIT_Long_mom$ID<-factor(OMIT_Long_mom$ID)
-     OMIT_Long_mom$Age<-factor(OMIT_Long_mom$Age..Years.)
-     OMIT_Long_mom$relationship<-factor(OMIT_Long_mom$relationship) # This is what type of item
-     OMIT_Long_mom$emotion<-factor(OMIT_Long_mom$emotion) # This is what type of item
-     
-     #1 is emotion 0 is fact
-     
-     #glm to investigate the effects of condition on children's answers
-     
-     analysis<-glmer(answer~relationship*emotion+Age+(1|ID), family=binomial(link="logit"), data=OMIT_Long_mom)
-     
-     summary(analysis)
-     confint(analysis)
-     exp(fixef(analysis))
-    
-     
-     #full model
-     xfit1 <- brm (answer~relationship*emotion + Age + (1|ID), data = OMIT_Long_mom, family='bernoulli',save_all_pars = TRUE, iter= 3000, warmup= 1000, thin= 1,chains=4)
-     
-     plot(rope(xfit1))
-     rope(xfit1)
+results_bayes ## the bayseian model didn't run, so I'll stick with the glm for this assignment
+ 
      
