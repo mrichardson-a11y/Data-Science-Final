@@ -117,4 +117,6 @@ results_bayes <- all_long %>%
 
 results_bayes ## the bayseian model didn't run, so I'll stick with the glm for this assignment
  
-     
+ 
+
+## AI transparency: Claude was used to clarify error messages and fix syntax   
